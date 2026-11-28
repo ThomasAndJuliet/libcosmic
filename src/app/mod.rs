@@ -189,6 +189,7 @@ pub fn run<App: Application>(settings: Settings, flags: App::Flags) -> iced::Res
             .title(cosmic::Cosmic::title)
             .style(cosmic::Cosmic::style)
             .theme(cosmic::Cosmic::theme)
+            .update_windows(cosmic::Cosmic::update_windows)
             .settings(settings)
             .run()
     }
@@ -309,6 +310,7 @@ where
                 .style(cosmic::Cosmic::style)
                 .title(cosmic::Cosmic::title)
                 .theme(cosmic::Cosmic::theme)
+                .update_windows(cosmic::Cosmic::update_windows)
                 .settings(settings)
                 .run()
         }
@@ -477,6 +479,12 @@ where
     /// Event sources that are to be listened to.
     fn subscription(&self) -> Subscription<Self::Message> {
         Subscription::none()
+    }
+
+    /// Scope an app message to the windows whose interfaces it can change.
+    /// Return `None` for global changes.
+    fn update_windows(&self, _message: &Self::Message) -> Option<Vec<window::Id>> {
+        None
     }
 
     /// Respond to an application-specific message.

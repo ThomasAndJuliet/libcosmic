@@ -55,6 +55,16 @@ pub trait Program: Sized {
         message: Self::Message,
     ) -> Task<Self::Message>;
 
+    /// The windows whose interface an update can change. `None` invalidates
+    /// all windows, and an empty list leaves all windows current.
+    fn update_windows(
+        &self,
+        _state: &Self::State,
+        _message: &Self::Message,
+    ) -> Option<Vec<window::Id>> {
+        None
+    }
+
     fn view<'a>(
         &self,
         state: &'a Self::State,
@@ -684,6 +694,11 @@ impl<P: Program> Instance<P> {
     /// Processes the given message and updates the [`Instance`].
     pub fn update(&mut self, message: P::Message) -> Task<P::Message> {
         self.program.update(&mut self.state, message)
+    }
+
+    /// Determines which windows an update can change before applying it.
+    pub fn update_windows(&self, message: &P::Message) -> Option<Vec<window::Id>> {
+        self.program.update_windows(&self.state, message)
     }
 
     /// Produces the current widget tree of the [`Instance`].
