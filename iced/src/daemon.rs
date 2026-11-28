@@ -126,6 +126,11 @@ where
     }
 }
 
+type UpdateWindows<P> = fn(
+    &<P as Program>::State,
+    &<P as Program>::Message,
+) -> Option<Vec<window::Id>>;
+
 /// The underlying definition and configuration of an iced daemon.
 ///
 /// You can use this API to create and run iced applications
@@ -133,11 +138,6 @@ where
 /// or a specific type.
 ///
 /// You can create a [`Daemon`] with the [`daemon`] helper.
-type UpdateWindows<P> = fn(
-    &<P as Program>::State,
-    &<P as Program>::Message,
-) -> Option<Vec<window::Id>>;
-
 #[derive(Debug)]
 pub struct Daemon<P: Program> {
     raw: P,
