@@ -174,6 +174,9 @@ pub mod theme;
 
 pub mod scroll;
 
+#[cfg(feature = "winit")]
+pub mod window_placement;
+
 #[doc(inline)]
 pub use theme::{Theme, style};
 

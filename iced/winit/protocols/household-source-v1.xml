@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A copy of unstable/household-source-v1.xml from ThomasAndJuliet/cosmic-protocols,
+  branch household/main, commit 14e5b4b36d (D24''). The iced Wayland backend
+  generates client bindings from this file.
+  Includes the v1 source-tag interface and the window placement interface.
+-->
+<protocol name="household_source_v1">
+  <copyright>
+    Copyright © 2026 Thomas Wright
+
+    Permission to use, copy, modify, distribute, and sell this
+    software and its documentation for any purpose is hereby granted
+    without fee, provided that the above copyright notice appear in
+    all copies and that both that copyright notice and this permission
+    notice appear in supporting documentation, and that the name of
+    the copyright holders not be used in advertising or publicity
+    pertaining to distribution of the software without specific,
+    written prior permission.  The copyright holders make no
+    representations about the suitability of this software for any
+    purpose.  It is provided "as is" without express or implied
+    warranty.
+
+    THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS
+    SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+    FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+    AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+    THIS SOFTWARE.
+  </copyright>
+
+  <description summary="tag a toplevel so its child processes can be traced to it">
+    A client that owns a toplevel (a terminal, say) asks for a tag that names
+    that toplevel, giving the wl_surface the toplevel is the role of. A client
+    can tag only its own windows, so the global is available to sandboxed
+    clients too. The client exports the tag to the processes it starts, as the
+    environment variable HOUSEHOLD_SOURCE_TAG. When such a process later opens
+    a window, the compositor reads the tag from the new client's environment
+    and treats the tagged toplevel as the window's source.
+
+    This is a household extension, not part of COSMIC.
+  </description>
+
+  <interface name="household_source_manager_v1" version="1">
+    <description summary="create source tags">
+      The global that issues household_source_tag_v1 objects.
+    </description>
+
+    <enum name="error">
+      <entry name="not_own_surface" value="0" summary="the surface belongs to another client"/>
+      <entry name="no_toplevel" value="1" summary="the surface has no toplevel role"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Destroy the manager. Tags already created are unaffected.
+      </description>
+    </request>
+
+    <request name="create_tag">
+      <description summary="create a tag naming the toplevel of one of the client's own surfaces">
+        Create a tag for the toplevel that the client's own wl_surface is the
+        role of. The compositor sends the tag's `tag` event once, immediately.
+
+        The surface must belong to the client making the request, or the
+        compositor raises `not_own_surface`, and must have the xdg_toplevel
+        role, or it raises `no_toplevel`. A client cannot tag another client's
+        window.
+
+        The tag is valid while the toplevel exists. After the toplevel is
+        closed, the tag names nothing, and the compositor ignores it where it
+        appears. The tag object stays inert until the client destroys it.
+      </description>
+      <arg name="id" type="new_id" interface="household_source_tag_v1"/>
+      <arg name="surface" type="object" interface="wl_surface" summary="the client's own surface, with the toplevel role"/>
+    </request>
+  </interface>
+
+  <interface name="household_source_tag_v1" version="1">
+    <description summary="an opaque token naming a toplevel">
+      The token is random. It is unique among the tags of the compositor's
+      running session, and is meaningful only to the compositor that issued it.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the tag">
+        Destroy the tag object. The token stays valid for as long as the
+        toplevel lives, so a client that has exported it can destroy the
+        object.
+      </description>
+    </request>
+
+    <event name="tag">
+      <description summary="the token">
+        The token to export as HOUSEHOLD_SOURCE_TAG. It is sent once, right
+        after the tag is created.
+      </description>
+      <arg name="tag" type="string" summary="the opaque token"/>
+    </event>
+  </interface>
+  <interface name="household_window_placement_v1" version="1">
+    <description summary="set placement intent for a new window">
+      The client may specify placement for one of its own new xdg_toplevel
+      surfaces. This request carries placement intent only. Activation and
+      keyboard focus follow the compositor's normal activation policy.
+    </description>
+
+    <enum name="error">
+      <entry name="not_own_surface" value="0" summary="a surface belongs to another client"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Placement already set on a surface is unaffected.
+      </description>
+    </request>
+
+    <request name="set_placement">
+      <description summary="set the placement of one new toplevel">
+        With an origin tag, put the window alongside the named toplevel
+        where possible. Without a tag, place the window independently.
+        Both toplevels must belong to this client. Send this request after creating the toplevel
+        and before its first buffer commit. A request for an already mapped
+        toplevel has no effect. Only the latest request before mapping
+        applies, and it is consumed on mapping. If the origin closes before
+        mapping, placement is independent.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" summary="the client's new toplevel"/>
+      <arg name="origin_tag" type="string" allow-null="true" summary="source tag of another toplevel of this client"/>
+    </request>
+  </interface>
+</protocol>

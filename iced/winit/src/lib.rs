@@ -44,6 +44,9 @@ mod error;
 mod proxy;
 mod window;
 
+#[cfg(wayland_platform)]
+mod companion_placement;
+
 pub use clipboard::Clipboard;
 pub use error::Error;
 pub use proxy::Proxy;
@@ -401,6 +404,8 @@ where
 
                                 let visible = settings.visible;
                                 let native_setup = settings.native_setup.clone();
+                                #[cfg(wayland_platform)]
+                                let placement = settings.placement;
 
                                 #[cfg(target_arch = "wasm32")]
                                 let target =
@@ -523,6 +528,8 @@ where
                                         make_visible: visible,
                                         on_open,
                                         resize_border,
+                                        #[cfg(wayland_platform)]
+                                        placement,
                                     }),
                                 );
                                 #[cfg(feature = "a11y")]
@@ -711,6 +718,8 @@ enum Event<Message: 'static> {
         make_visible: bool,
         on_open: oneshot::Sender<Result<window::Id, String>>,
         resize_border: u32,
+        #[cfg(wayland_platform)]
+        placement: core::window::settings::Placement,
     },
     Exit,
     Dnd(dnd::DndEvent<dnd::DndSurface>),
@@ -791,6 +800,9 @@ async fn run_instance<P>(
         );
     }
 
+    // This borrowed Wayland backend must be dropped before the owned display.
+    #[cfg(wayland_platform)]
+    let mut placement_client = std::cell::OnceCell::new();
     let mut window_manager: WindowManager<
         P,
         <<P as Program>::Renderer as compositor::Default>::Compositor,
@@ -902,7 +914,19 @@ async fn run_instance<P>(
                 make_visible,
                 on_open,
                 resize_border,
+                #[cfg(wayland_platform)]
+                placement,
             } => {
+                #[cfg(wayland_platform)]
+                if let core::window::settings::Placement::Companion(origin) = placement {
+                    let origin = origin.and_then(|id| window_manager.get(id));
+                    companion_placement::apply(
+                        &mut placement_client,
+                        &display_handle,
+                        window.as_ref(),
+                        origin.map(|origin| origin.raw.as_ref()),
+                    );
+                }
                 #[cfg(wayland_platform)]
                 platform_specific_handler.send_wayland(
                     platform_specific::Action::TrackWindow(window.clone(), id),

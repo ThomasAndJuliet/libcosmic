@@ -29,7 +29,7 @@ use std::{fmt, sync::Arc};
 use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use crate::Size;
-use crate::window::{Icon, Level, Position};
+use crate::window::{Icon, Id, Level, Position};
 
 pub use platform::PlatformSpecific;
 
@@ -57,6 +57,16 @@ impl fmt::Debug for NativeWindowSetup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NativeWindowSetup").finish_non_exhaustive()
     }
+}
+
+/// Initial placement advice for backends that support it.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum Placement {
+    /// Let the compositor infer placement.
+    #[default]
+    Default,
+    /// Share the origin's panel when possible, with independent placement as fallback.
+    Companion(Option<Id>),
 }
 
 /// The window settings of an application.
@@ -125,6 +135,9 @@ pub struct Settings {
     /// Optional native setup before the window's first presented frame.
     pub native_setup: Option<NativeWindowSetup>,
 
+    /// Optional placement advice for the new window.
+    pub placement: Placement,
+
     /// Whether the window will close when the user requests it, e.g. when a user presses the
     /// close button.
     ///
@@ -157,6 +170,7 @@ impl Default for Settings {
             exit_on_close_request: true,
             platform_specific: PlatformSpecific::default(),
             native_setup: None,
+            placement: Placement::default(),
             resize_border: 8,
         }
     }
