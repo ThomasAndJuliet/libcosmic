@@ -865,8 +865,12 @@ async fn run_instance<P>(
 
     macro_rules! run_action {
         ($action:expr) => {
+            run_action!($action, None)
+        };
+        ($action:expr, $scope:expr) => {
             run_action(
                 $action,
+                $scope,
                 &program,
                 &mut runtime,
                 &mut compositor,
@@ -1229,7 +1233,7 @@ async fn run_instance<P>(
                                 continue;
                             }
 
-                            _ = run_action!(action);
+                            _ = run_action!(action, invalidated.as_ref());
                         }
 
                         for (window_id, window) in window_manager.iter_mut() {
@@ -1650,7 +1654,7 @@ async fn run_instance<P>(
                     ));
 
                     for action in actions {
-                        let exited = run_action!(action);
+                        let exited = run_action!(action, invalidated.as_ref());
                         if exited {
                             runtime.track(None.into_iter());
                         }
@@ -2255,6 +2259,7 @@ where
 
 fn run_action<'a, P, C>(
     action: Action<P::Message>,
+    scope: Option<&BTreeSet<window::Id>>,
     program: &'a program::Instance<P>,
     runtime: &mut Runtime<P::Executor, Proxy<P::Message>, Action<P::Message>>,
     compositor: &mut Option<C>,
@@ -2711,13 +2716,18 @@ where
             }
         },
         Action::Widget(operation) => {
-            interfaces.extend(build_user_interfaces(
-                program, window_manager, std::mem::take(ui_caches), clipboard,
-            ));
+            for (id, window) in window_manager.iter_mut() {
+                if scope.is_none_or(|ids| ids.contains(&id)) {
+                    ensure_interface(program, id, window, interfaces, ui_caches, clipboard);
+                }
+            }
             let mut current_operation = Some(operation);
 
             while let Some(mut operation) = current_operation.take() {
                 for (id, ui) in interfaces.iter_mut() {
+                    if scope.is_some_and(|ids| !ids.contains(id)) {
+                        continue;
+                    }
                     if let Some(window) = window_manager.get_mut(*id) {
                         operation.as_mut().set_window_id(*id);
 
@@ -2758,15 +2768,12 @@ where
             }
         }
         Action::Reload => {
-            interfaces.extend(build_user_interfaces(
-                program, window_manager, std::mem::take(ui_caches), clipboard,
-            ));
             for (id, window) in window_manager.iter_mut() {
-                let Some(ui) = interfaces.remove(&id) else {
-                    continue;
-                };
-
-                let cache = ui.into_cache();
+                let cache = interfaces
+                    .remove(&id)
+                    .map(UserInterface::into_cache)
+                    .or_else(|| ui_caches.remove(&id))
+                    .unwrap_or_default();
                 let size = window.logical_size();
 
                 let _ = interfaces.insert(
