@@ -532,6 +532,13 @@ where
         iced::Task::none()
     }
 
+    pub fn update_windows(&self, action: &crate::Action<T::Message>) -> Option<Vec<window::Id>> {
+        match action {
+            crate::Action::App(message) => self.app.update_windows(message),
+            _ => None,
+        }
+    }
+
     pub fn update(
         &mut self,
         message: crate::Action<T::Message>,

@@ -122,6 +122,7 @@ where
         },
         settings: Settings::default(),
         presets: Vec::new(),
+        update_windows: None,
     }
 }
 
@@ -132,11 +133,17 @@ where
 /// or a specific type.
 ///
 /// You can create a [`Daemon`] with the [`daemon`] helper.
+type UpdateWindows<P> = fn(
+    &<P as Program>::State,
+    &<P as Program>::Message,
+) -> Option<Vec<window::Id>>;
+
 #[derive(Debug)]
 pub struct Daemon<P: Program> {
     raw: P,
     settings: Settings,
     presets: Vec<Preset<P::State, P::Message>>,
+    update_windows: Option<UpdateWindows<P>>,
 }
 
 impl<P: Program> Daemon<P> {
@@ -212,6 +219,7 @@ impl<P: Program> Daemon<P> {
             }),
             settings: self.settings,
             presets: self.presets,
+            update_windows: self.update_windows,
         }
     }
 
@@ -226,6 +234,7 @@ impl<P: Program> Daemon<P> {
             raw: program::with_subscription(self.raw, f),
             settings: self.settings,
             presets: self.presets,
+            update_windows: self.update_windows,
         }
     }
 
@@ -242,6 +251,7 @@ impl<P: Program> Daemon<P> {
             }),
             settings: self.settings,
             presets: self.presets,
+            update_windows: self.update_windows,
         }
     }
 
@@ -256,6 +266,7 @@ impl<P: Program> Daemon<P> {
             raw: program::with_style(self.raw, f),
             settings: self.settings,
             presets: self.presets,
+            update_windows: self.update_windows,
         }
     }
 
@@ -270,6 +281,7 @@ impl<P: Program> Daemon<P> {
             raw: program::with_scale_factor(self.raw, f),
             settings: self.settings,
             presets: self.presets,
+            update_windows: self.update_windows,
         }
     }
 
@@ -286,7 +298,14 @@ impl<P: Program> Daemon<P> {
             raw: program::with_executor::<P, E>(self.raw),
             settings: self.settings,
             presets: self.presets,
+            update_windows: self.update_windows,
         }
+    }
+
+    /// Limits interface invalidation for messages with window-local effects.
+    pub fn update_windows(mut self, f: UpdateWindows<P>) -> Self {
+        self.update_windows = Some(f);
+        self
     }
 
     /// Sets the boot presets of the [`Daemon`].
@@ -336,6 +355,14 @@ impl<P: Program> Program for Daemon<P> {
         message: <Self as Program>::Message,
     ) -> Task<<Self as Program>::Message> {
         debug::hot(|| self.raw.update(state, message))
+    }
+
+    fn update_windows(
+        &self,
+        state: &P::State,
+        message: &P::Message,
+    ) -> Option<Vec<window::Id>> {
+        self.update_windows.and_then(|scope| scope(state, message))
     }
 
     fn view<'a>(

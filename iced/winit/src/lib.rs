@@ -75,6 +75,7 @@ use window::WindowManager;
 
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::mem::ManuallyDrop;
 use std::slice;
 use std::sync::Arc;
@@ -1003,7 +1004,6 @@ async fn run_instance<P>(
                         &mut clipboard,
                     ),
                 );
-                let _ = ui_caches.insert(id, user_interface::Cache::default());
 
                 if make_visible {
                     window.raw.set_visible(true);
@@ -1112,6 +1112,8 @@ async fn run_instance<P>(
                     continue;
                 }
 
+                ensure_interface(&program, id, window, &mut user_interfaces, &mut ui_caches, &mut clipboard);
+
                 // Window was resized between redraws
                 if window.surface_version != window.state.surface_version() {
                     let ui = user_interfaces
@@ -1183,24 +1185,17 @@ async fn run_instance<P>(
                     redraw_count += 1;
 
                     if !messages.is_empty() {
-                        let caches: FxHashMap<_, _> =
-                            ManuallyDrop::into_inner(user_interfaces)
-                                .into_iter()
-                                .map(|(id, interface)| {
-                                    (id, interface.into_cache())
-                                })
-                                .collect();
-
-                        let actions =
+                        cache_interfaces::<P>(ManuallyDrop::into_inner(user_interfaces), &mut ui_caches);
+                        let (actions, invalidated) =
                             update(&mut program, &mut runtime, &mut messages);
-
-                        user_interfaces =
-                            ManuallyDrop::new(build_user_interfaces(
-                                &program,
-                                &mut window_manager,
-                                caches,
-                                &mut clipboard,
-                            ));
+                        user_interfaces = ManuallyDrop::new(rebuild_interfaces(
+                            &program,
+                            &mut window_manager,
+                            &mut ui_caches,
+                            invalidated.as_ref(),
+                            Some(id),
+                            &mut clipboard,
+                        ));
 
                         for action in actions {
                             // Defer all window actions to avoid compositor
@@ -1215,7 +1210,9 @@ async fn run_instance<P>(
 
                         for (window_id, window) in window_manager.iter_mut() {
                             // We are already redrawing this window
-                            if window_id == id {
+                            if window_id == id
+                                || invalidated.as_ref().is_some_and(|ids| !ids.contains(&window_id))
+                            {
                                 continue;
                             }
 
@@ -1461,7 +1458,7 @@ async fn run_instance<P>(
                     continue;
                 }
 
-                let mut uis_stale = false;
+                let mut stale_windows = BTreeSet::new();
                 let mut resized = false;
                 for (id, window) in window_manager.iter_mut() {
                     if skip && !window.resize_enabled {
@@ -1478,6 +1475,15 @@ async fn run_instance<P>(
                             true
                         }
                     });
+                    if !user_interfaces.contains_key(&id)
+                        && window_events.is_empty()
+                        && !window.resize_enabled
+                    {
+                        continue;
+                    }
+                    ensure_interface(&program, id, window, &mut user_interfaces, &mut ui_caches, &mut clipboard);
+                    let message_count = messages.len();
+
                     #[cfg(wayland_platform)]
                     window_events.push(core::Event::PlatformSpecific(
                         core::event::PlatformSpecific::Wayland(
@@ -1495,7 +1501,7 @@ async fn run_instance<P>(
                             &mut clipboard,
                             &mut messages,
                         );
-                    let mut needs_redraw = !messages.is_empty();
+                    let mut needs_redraw = message_count != messages.len();
                     if let Some(requested_size) =
                         clipboard.requested_logical_size.lock().unwrap().take()
                     {
@@ -1566,7 +1572,7 @@ async fn run_instance<P>(
                             window.request_redraw(_redraw_request);
                         }
                         user_interface::State::Outdated => {
-                            uis_stale = true;
+                            stale_windows.insert(id);
                         }
                     }
 
@@ -1603,20 +1609,19 @@ async fn run_instance<P>(
                     });
                 }
 
-                if !messages.is_empty() || uis_stale {
-                    let cached_interfaces: FxHashMap<_, _> =
-                        ManuallyDrop::into_inner(user_interfaces)
-                            .into_iter()
-                            .map(|(id, ui)| (id, ui.into_cache()))
-                            .collect();
-
-                    let actions =
+                if !messages.is_empty() || !stale_windows.is_empty() {
+                    cache_interfaces::<P>(ManuallyDrop::into_inner(user_interfaces), &mut ui_caches);
+                    let (actions, mut invalidated) =
                         update(&mut program, &mut runtime, &mut messages);
-
-                    user_interfaces = ManuallyDrop::new(build_user_interfaces(
+                    if let Some(ids) = &mut invalidated {
+                        ids.extend(stale_windows);
+                    }
+                    user_interfaces = ManuallyDrop::new(rebuild_interfaces(
                         &program,
                         &mut window_manager,
-                        cached_interfaces,
+                        &mut ui_caches,
+                        invalidated.as_ref(),
+                        None,
                         &mut clipboard,
                     ));
 
@@ -1632,8 +1637,10 @@ async fn run_instance<P>(
                             || dnd_surface_id == Some(id)
                     });
 
-                    for (_id, window) in window_manager.iter_mut() {
-                        window.raw.request_redraw();
+                    for (id, window) in window_manager.iter_mut() {
+                        if invalidated.as_ref().is_none_or(|ids| ids.contains(&id)) {
+                            window.raw.request_redraw();
+                        }
                     }
                 }
 
@@ -1744,8 +1751,12 @@ async fn run_instance<P>(
                     },
                 )
                 .await;
+                ui_caches.retain(|id, _| window_manager.get(*id).is_some());
             }
             Event::StartDnd => {
+                user_interfaces.extend(build_user_interfaces(
+                    &program, &mut window_manager, std::mem::take(&mut ui_caches), &mut clipboard,
+                ));
                 let compositor = match compositor.as_mut() {
                     Some(c) => c,
                     None => {
@@ -2107,19 +2118,85 @@ where
     user_interface
 }
 
+/// A widget tree borrows the program. Its cache survives an update even
+/// when the window has no reason to rebuild that tree yet.
+fn cache_interfaces<P: Program>(
+    interfaces: platform_specific::UserInterfaces<'_, P>,
+    caches: &mut FxHashMap<window::Id, user_interface::Cache>,
+) {
+    caches.extend(interfaces.into_iter().map(|(id, ui)| (id, ui.into_cache())));
+}
+
+fn ensure_interface<'a, P, C>(
+    program: &'a program::Instance<P>,
+    id: window::Id,
+    window: &mut window::Window<P, C>,
+    interfaces: &mut platform_specific::UserInterfaces<'a, P>,
+    caches: &mut FxHashMap<window::Id, user_interface::Cache>,
+    clipboard: &mut Clipboard,
+) where
+    P: Program,
+    C: Compositor<Renderer = P::Renderer>,
+    P::Theme: theme::Base,
+{
+    interfaces.entry(id).or_insert_with(|| {
+        window.state.synchronize(program, id, window.raw.as_ref());
+        build_user_interface(
+            program,
+            caches.remove(&id).unwrap_or_default(),
+            &mut window.renderer,
+            window.state.logical_size(),
+            id,
+            window.raw.clone(),
+            window.prev_dnd_destination_rectangles_count,
+            clipboard,
+        )
+    });
+}
+
+fn rebuild_interfaces<'a, P, C>(
+    program: &'a program::Instance<P>,
+    windows: &mut WindowManager<P, C>,
+    caches: &mut FxHashMap<window::Id, user_interface::Cache>,
+    invalidated: Option<&BTreeSet<window::Id>>,
+    drawing: Option<window::Id>,
+    clipboard: &mut Clipboard,
+) -> platform_specific::UserInterfaces<'a, P>
+where
+    P: Program,
+    C: Compositor<Renderer = P::Renderer>,
+    P::Theme: theme::Base,
+{
+    let mut interfaces = FxHashMap::default();
+    for (id, window) in windows.iter_mut() {
+        if drawing == Some(id) || invalidated.is_none_or(|ids| ids.contains(&id)) {
+            ensure_interface(program, id, window, &mut interfaces, caches, clipboard);
+        }
+    }
+    interfaces
+}
+
 fn update<P: Program, E: Executor>(
     program: &mut program::Instance<P>,
     runtime: &mut Runtime<E, Proxy<P::Message>, Action<P::Message>>,
     messages: &mut Vec<P::Message>,
-) -> Vec<Action<P::Message>>
+) -> (Vec<Action<P::Message>>, Option<BTreeSet<window::Id>>)
 where
     P::Theme: theme::Base,
 {
     use futures::futures;
 
     let mut actions = Vec::new();
+    let mut invalidated = Some(BTreeSet::new());
 
     for message in messages.drain(..) {
+        if let Some(ids) = &mut invalidated {
+            if let Some(affected) = program.update_windows(&message) {
+                ids.extend(affected);
+            } else {
+                invalidated = None;
+            }
+        }
         let task = runtime.enter(|| program.update(message));
 
         if let Some(mut stream) = runtime::task::into_stream(task) {
@@ -2149,7 +2226,7 @@ where
 
     runtime.track(recipes);
 
-    actions
+    (actions, invalidated)
 }
 
 fn run_action<'a, P, C>(
@@ -2610,6 +2687,9 @@ where
             }
         },
         Action::Widget(operation) => {
+            interfaces.extend(build_user_interfaces(
+                program, window_manager, std::mem::take(ui_caches), clipboard,
+            ));
             let mut current_operation = Some(operation);
 
             while let Some(mut operation) = current_operation.take() {
@@ -2654,6 +2734,9 @@ where
             }
         }
         Action::Reload => {
+            interfaces.extend(build_user_interfaces(
+                program, window_manager, std::mem::take(ui_caches), clipboard,
+            ));
             for (id, window) in window_manager.iter_mut() {
                 let Some(ui) = interfaces.remove(&id) else {
                     continue;
