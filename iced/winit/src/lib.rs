@@ -1576,7 +1576,7 @@ async fn run_instance<P>(
                             window.request_redraw(_redraw_request);
                         }
                         user_interface::State::Outdated => {
-                            stale_windows.insert(id);
+                            let _ = stale_windows.insert(id);
                         }
                     }
 
@@ -2143,7 +2143,7 @@ fn ensure_interface<'a, P, C>(
     C: Compositor<Renderer = P::Renderer>,
     P::Theme: theme::Base,
 {
-    interfaces.entry(id).or_insert_with(|| {
+    let _ = interfaces.entry(id).or_insert_with(|| {
         window.state.synchronize(program, id, window.raw.as_ref());
         build_user_interface(
             program,
