@@ -65,7 +65,7 @@ jobs:
           if [ "$chosen_status" -ne 0 ] || [ "$title_status" -ne 0 ]; then exit 1; fi
 
       - name: libcosmic with the apps' features
-        run: cargo check --locked --lib --no-default-features --features "$APP_FEATURES"
+        run: cargo check --locked --lib --no-default-features --features "$APP_FEATURES,window-occlusion"
 
       # Moved here from cosmic-term's CI with the fork (they ran against its
       # vendored copy)
@@ -106,3 +106,7 @@ jobs:
         run: |
           cargo check -p winit-wayland
           WINIT_REQUIRE_WESTON_TESTS=1 cargo test -p winit-wayland --test retained_connection_shutdown
+
+      - name: X11 window visibility
+        working-directory: winit
+        run: cargo test -p winit-x11 --lib unmap_reports_occlusion_until_visibility_is_confirmed_again
