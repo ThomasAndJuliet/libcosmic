@@ -42,6 +42,11 @@ pub trait Compositor: Sized {
     /// Creates a [`Self::Renderer`] for the [`Compositor`].
     fn create_renderer(&self) -> Result<Self::Renderer, SurfaceError>;
 
+    /// Creates a renderer used only for offscreen drawing.
+    fn create_offscreen_renderer(&self) -> Result<Self::Renderer, SurfaceError> {
+        self.create_renderer()
+    }
+
     /// Crates a new [`Surface`] for the given window.
     ///
     /// [`Surface`]: Self::Surface

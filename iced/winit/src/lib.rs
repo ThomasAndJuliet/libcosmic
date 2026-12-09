@@ -1902,7 +1902,7 @@ async fn run_instance<P>(
                         let mut icon_surface =
                             i.downcast::<P::Theme, P::Renderer>();
 
-                        let mut renderer = match compositor.create_renderer() {
+                        let mut renderer = match compositor.create_offscreen_renderer() {
                             Ok(renderer) => renderer,
                             Err(error) => { log::error!("could not draw the drag icon: {error}"); return None; }
                         };
