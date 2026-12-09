@@ -464,6 +464,9 @@ pub fn window_event(
         } else {
             window::Event::Unfocused
         })),
+        WindowEvent::Occluded(occluded) => {
+            Some(Event::Window(window::Event::Occluded(occluded)))
+        }
         WindowEvent::DragEntered { paths, .. } => {
             Some(Event::Window(window::Event::FileHovered(paths.clone())))
         }
