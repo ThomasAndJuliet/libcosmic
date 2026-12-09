@@ -77,6 +77,7 @@ use crate::graphics::{Shell, Viewport};
 /// [`iced`]: https://github.com/iced-rs/iced
 pub struct Renderer {
     engine: Engine,
+    surface_alpha_mode: Option<wgpu::CompositeAlphaMode>,
 
     default_font: Font,
     default_text_size: Pixels,
@@ -131,7 +132,14 @@ impl Renderer {
             ),
 
             engine,
+            surface_alpha_mode: None,
         }
+    }
+
+    /// The alpha mode used to configure this renderer's window surface.
+    /// A renderer created without a window compositor has no surface mode.
+    pub fn surface_alpha_mode(&self) -> Option<wgpu::CompositeAlphaMode> {
+        self.surface_alpha_mode
     }
 
     fn draw(

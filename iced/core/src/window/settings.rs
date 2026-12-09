@@ -33,23 +33,53 @@ use crate::window::{Icon, Id, Level, Position};
 
 pub use platform::PlatformSpecific;
 
-type NativeSetup = dyn Fn(DisplayHandle<'_>, WindowHandle<'_>) + Send + Sync;
+#[cfg(wayland_platform)]
+use cctk::sctk::reexports::client::{Connection, Proxy, protocol::wl_surface::WlSurface};
+
+#[derive(Clone)]
+enum NativeSetup {
+    Borrowed(Arc<dyn Fn(DisplayHandle<'_>, WindowHandle<'_>) + Send + Sync>),
+    #[cfg(wayland_platform)]
+    Wayland(Arc<dyn Fn(Connection, WlSurface) + Send + Sync>),
+}
 
 /// Runs after a native window is created and before iced presents any frame.
 #[derive(Clone)]
-pub struct NativeWindowSetup(Arc<NativeSetup>);
+pub struct NativeWindowSetup(NativeSetup);
 
 impl NativeWindowSetup {
     /// Creates a one-time native setup callback for a window.
     pub fn new(
         setup: impl Fn(DisplayHandle<'_>, WindowHandle<'_>) + Send + Sync + 'static,
     ) -> Self {
-        Self(Arc::new(setup))
+        Self(NativeSetup::Borrowed(Arc::new(setup)))
     }
 
-    /// Runs the callback while both native handles are live.
+    /// Accesses the owning connection and surface of a newly created Wayland window.
+    /// The connection can outlive the window. The application must stop using
+    /// the surface when its window is destroyed.
+    #[cfg(wayland_platform)]
+    pub fn new_wayland(setup: impl Fn(Connection, WlSurface) + Send + Sync + 'static) -> Self {
+        Self(NativeSetup::Wayland(Arc::new(setup)))
+    }
+
+    /// Runs the borrowed-handle callback while both native handles are live.
     pub fn run(&self, display: DisplayHandle<'_>, window: WindowHandle<'_>) {
-        (self.0)(display, window);
+        match &self.0 {
+            NativeSetup::Borrowed(setup) => setup(display, window),
+            #[cfg(wayland_platform)]
+            NativeSetup::Wayland(_) => {}
+        }
+    }
+
+    /// Runs a Wayland callback with the backend that created the surface.
+    #[cfg(wayland_platform)]
+    pub fn run_wayland(&self, surface: &WlSurface) {
+        if let NativeSetup::Wayland(setup) = &self.0
+            && let Some(backend) = surface.backend().upgrade()
+        {
+            setup(Connection::from_backend(backend), surface.clone());
+        }
     }
 }
 
