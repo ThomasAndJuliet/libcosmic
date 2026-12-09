@@ -479,6 +479,12 @@ impl graphics::Compositor for Compositor {
     }
 
     fn create_renderer(&self) -> Result<Self::Renderer, compositor::SurfaceError> {
+        let mut renderer = self.create_offscreen_renderer()?;
+        renderer.surface_alpha_mode = Some(self.alpha_mode);
+        Ok(renderer)
+    }
+
+    fn create_offscreen_renderer(&self) -> Result<Self::Renderer, compositor::SurfaceError> {
         self.failures.check()?;
         let renderer = Renderer::new(
             self.engine.clone(),

@@ -37,7 +37,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libglvnd-dev libinput-dev libvulkan-dev libwayland-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev libasound2-dev libdbus-1-dev weston
+          sudo apt-get install -y pkg-config libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libglvnd-dev libinput-dev libvulkan-dev libwayland-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev libasound2-dev libdbus-1-dev weston xvfb xauth
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -65,7 +65,7 @@ jobs:
           if [ "$chosen_status" -ne 0 ] || [ "$title_status" -ne 0 ]; then exit 1; fi
 
       - name: libcosmic with the apps' features
-        run: cargo check --locked --lib --no-default-features --features "$APP_FEATURES"
+        run: cargo check --locked --lib --no-default-features --features "$APP_FEATURES,window-occlusion"
 
       # Moved here from cosmic-term's CI with the fork (they ran against its
       # vendored copy)
@@ -103,4 +103,12 @@ jobs:
 
       - name: winit's Wayland backend
         working-directory: winit
-        run: cargo check -p winit-wayland
+        run: |
+          cargo check -p winit-wayland
+          WINIT_REQUIRE_WESTON_TESTS=1 cargo test -p winit-wayland --test retained_connection_shutdown
+
+      - name: X11 window visibility
+        working-directory: winit
+        run: |
+          cargo test -p winit-x11 --lib unmap_reports_occlusion_until_visibility_is_confirmed_again
+          WINIT_TEST_X11_OCCLUSION=1 xvfb-run -a cargo test -p winit-x11 --test occlusion

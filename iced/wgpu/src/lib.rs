@@ -77,6 +77,7 @@ use crate::graphics::{Shell, Viewport};
 /// [`iced`]: https://github.com/iced-rs/iced
 pub struct Renderer {
     engine: Engine,
+    surface_alpha_mode: Option<wgpu::CompositeAlphaMode>,
 
     default_font: Font,
     default_text_size: Pixels,
@@ -131,7 +132,17 @@ impl Renderer {
             ),
 
             engine,
+            surface_alpha_mode: None,
         }
+    }
+
+    /// The compositor's configured alpha mode for window surfaces drawn by this renderer.
+    ///
+    /// `Auto` is the configured value, not the mode resolved by the backend;
+    /// only `PreMultiplied` and `PostMultiplied` positively indicate a
+    /// transparent surface. Offscreen renderers have no window surface mode.
+    pub fn surface_alpha_mode(&self) -> Option<wgpu::CompositeAlphaMode> {
+        self.surface_alpha_mode
     }
 
     fn draw(

@@ -21,7 +21,7 @@ use x11_dl::xinput2::{
 use x11_dl::xlib::{
     self, Display as XDisplay, Window as XWindow, XAnyEvent, XClientMessageEvent, XConfigureEvent,
     XDestroyWindowEvent, XEvent, XExposeEvent, XKeyEvent, XMapEvent, XPropertyEvent,
-    XReparentEvent, XSelectionEvent, XVisibilityEvent, XkbAnyEvent, XkbStateRec,
+    XReparentEvent, XSelectionEvent, XUnmapEvent, XVisibilityEvent, XkbAnyEvent, XkbStateRec,
 };
 use x11rb::protocol::sync::{ConnectionExt, Int64};
 use x11rb::protocol::xinput;
@@ -185,6 +185,7 @@ impl EventProcessor {
             xlib::ConfigureNotify => self.configure_notify(xev.as_ref(), app),
             xlib::ReparentNotify => self.reparent_notify(xev.as_ref()),
             xlib::MapNotify => self.map_notify(xev.as_ref(), app),
+            xlib::UnmapNotify => self.unmap_notify(xev.as_ref(), app),
             xlib::DestroyNotify => self.destroy_notify(xev.as_ref(), app),
             xlib::PropertyNotify => self.property_notify(xev.as_ref(), app),
             xlib::VisibilityNotify => self.visibility_notify(xev.as_ref(), app),
@@ -776,8 +777,31 @@ impl EventProcessor {
         // The purpose of it is to deliver initial focused state of the newly created
         // window, given that we can't rely on `CreateNotify`, due to it being not
         // sent.
-        let focus = self.with_window(window, |window| window.has_focus()).unwrap_or_default();
+        let focus = self
+            .with_window(window, |window| {
+                let mut state = window.shared_state_lock();
+                if xev.send_event == xlib::False {
+                    // A mapped window may still be covered. Wait for VisibilityNotify.
+                    state.occlusion.mapped();
+                }
+                state.has_focus
+            })
+            .unwrap_or_default();
         app.window_event(&self.target, window_id, WindowEvent::Focused(focus));
+    }
+
+    fn unmap_notify(&self, xev: &XUnmapEvent, app: &mut dyn ApplicationHandler) {
+        // A window manager notification sent with SendEvent does not establish server state.
+        if xev.send_event != xlib::False {
+            return;
+        }
+
+        let window = xev.window as xproto::Window;
+        let occluded =
+            self.with_window(window, |window| window.shared_state_lock().occlusion.unmapped());
+        if let Some(Some(occluded)) = occluded {
+            app.window_event(&self.target, mkwid(window), WindowEvent::Occluded(occluded));
+        }
     }
 
     fn destroy_notify(&self, xev: &XDestroyWindowEvent, app: &mut dyn ApplicationHandler) {
@@ -813,9 +837,13 @@ impl EventProcessor {
     fn visibility_notify(&self, xev: &XVisibilityEvent, app: &mut dyn ApplicationHandler) {
         let xwindow = xev.window as xproto::Window;
 
-        let window_id = mkwid(xwindow);
-        let event = WindowEvent::Occluded(xev.state == xlib::VisibilityFullyObscured);
-        app.window_event(&self.target, window_id, event);
+        let obscured = xev.state == xlib::VisibilityFullyObscured;
+        let occluded = self.with_window(xwindow, |window| {
+            window.shared_state_lock().occlusion.visibility_changed(obscured)
+        });
+        if let Some(Some(occluded)) = occluded {
+            app.window_event(&self.target, mkwid(xwindow), WindowEvent::Occluded(occluded));
+        }
 
         self.with_window(xwindow, |window| {
             window.visibility_notify();

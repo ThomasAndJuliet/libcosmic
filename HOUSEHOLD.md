@@ -48,6 +48,8 @@ This replaces a vendored `libcosmic/` subtree and a vendored `patches/winit-wayl
 
 Each commit says where it came from, using an `Origin:` line or a household-ui proposal number.
 
+- **Native window presentation.** With the opt-in `window-occlusion` feature, Iced forwards winit's occlusion events as `window::Event::Occluded(bool)`. Applications enabling this feature must handle the new variant in exhaustive matches. Focus and occlusion change independently. On Wayland, a native setup callback can receive the toolkit's owning connection and its window surface. A wgpu renderer reports the alpha mode configured by its window compositor so a widget can decide whether a subsurface below the window will be visible.
+
 - **winit:** drop pointer events for a released pointer; this fixes the "failed to get pointer data" panic.
 - **iced_winit:** the SCTK thread is stopped and joined before winit's event loop disconnects the display; this fixes the segfault in libwayland when an app exits. A finished instance is never polled again, which fixes the "`async fn` resumed after completion" panic when an app quits while a window is being created. When the compositor goes away, the SCTK thread stops on the dead connection and logs it once, instead of dispatching it in a busy loop until the join times out.
 - **toaster:** progress, persistent toasts, and updating a toast in place.

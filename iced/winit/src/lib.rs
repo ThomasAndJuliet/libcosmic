@@ -453,11 +453,18 @@ where
                                     }
                                 };
 
-                                if let Some(setup) = native_setup
-                                    && let (Ok(display), Ok(handle)) =
+                                if let Some(setup) = native_setup {
+                                    #[cfg(wayland_platform)]
+                                    if let Some(native) =
+                                        window.cast_ref::<winit::platform::wayland::Window>()
+                                    {
+                                        setup.run_wayland(native.surface());
+                                    }
+                                    if let (Ok(display), Ok(handle)) =
                                         (window.display_handle(), window.window_handle())
-                                {
-                                    setup.run(display, handle);
+                                    {
+                                        setup.run(display, handle);
+                                    }
                                 }
 
                                 #[cfg(target_os = "macos")]
@@ -1895,7 +1902,7 @@ async fn run_instance<P>(
                         let mut icon_surface =
                             i.downcast::<P::Theme, P::Renderer>();
 
-                        let mut renderer = match compositor.create_renderer() {
+                        let mut renderer = match compositor.create_offscreen_renderer() {
                             Ok(renderer) => renderer,
                             Err(error) => { log::error!("could not draw the drag icon: {error}"); return None; }
                         };

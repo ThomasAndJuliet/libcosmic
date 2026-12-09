@@ -14,6 +14,7 @@ keywords.workspace = true
 workspace = true
 
 [features]
+window-occlusion = []
 advanced = []
 crisp = []
 basic-shaping = []

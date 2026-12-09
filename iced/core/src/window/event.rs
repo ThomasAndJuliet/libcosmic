@@ -49,6 +49,11 @@ pub enum Event {
     /// A window was unfocused.
     Unfocused,
 
+    /// The backend reports that the window became fully obscured
+    /// or at least partially visible again.
+    #[cfg(feature = "window-occlusion")]
+    Occluded(bool),
+
     /// A file is being hovered over the window.
     ///
     /// When the user hovers multiple files at once, this event will be emitted
