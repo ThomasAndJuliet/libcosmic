@@ -362,6 +362,7 @@ pub struct SharedState {
     pub surface_resize_increments: Option<Size>,
     pub base_size: Option<Size>,
     pub visibility: Visibility,
+    pub(super) occlusion: Occlusion,
     pub has_focus: bool,
     // Use `Option` to not apply hittest logic when it was never requested.
     pub cursor_hittest: Option<bool>,
@@ -375,6 +376,52 @@ pub enum Visibility {
     YesWait,
 }
 
+/// Server-reported state used for Occluded events. Visibility tracks the
+/// application's map request and can stay Yes when the window manager unmaps it.
+#[derive(Debug, Default)]
+pub(super) struct Occlusion {
+    mapped: bool,
+    reported_occluded: bool,
+}
+
+impl Occlusion {
+    pub(super) fn mapped(&mut self) {
+        self.mapped = true;
+    }
+
+    pub(super) fn unmapped(&mut self) -> Option<bool> {
+        self.mapped = false;
+        (!std::mem::replace(&mut self.reported_occluded, true)).then_some(true)
+    }
+
+    pub(super) fn visibility_changed(&mut self, obscured: bool) -> Option<bool> {
+        if !self.mapped {
+            return None;
+        }
+        self.reported_occluded = obscured;
+        Some(obscured)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Occlusion;
+
+    #[test]
+    fn unmap_reports_occlusion_until_visibility_is_confirmed_again() {
+        let mut occlusion = Occlusion::default();
+        occlusion.mapped();
+        assert_eq!(occlusion.visibility_changed(false), Some(false));
+        assert_eq!(occlusion.unmapped(), Some(true));
+        assert_eq!(occlusion.unmapped(), None);
+        assert_eq!(occlusion.visibility_changed(false), None);
+
+        occlusion.mapped();
+        assert_eq!(occlusion.visibility_changed(true), Some(true));
+        assert_eq!(occlusion.visibility_changed(false), Some(false));
+    }
+}
+
 impl SharedState {
     fn new(last_monitor: X11MonitorHandle, window_attributes: &WindowAttributes) -> Mutex<Self> {
         let visibility =
@@ -383,6 +430,7 @@ impl SharedState {
         Mutex::new(SharedState {
             last_monitor,
             visibility,
+            occlusion: Occlusion::default(),
 
             is_resizable: window_attributes.resizable,
             is_decorated: window_attributes.decorations,
