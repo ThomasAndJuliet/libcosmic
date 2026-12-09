@@ -8,6 +8,7 @@ rust-version = "1.93"
 name = "cosmic"
 
 [features]
+window-occlusion = ["iced/window-occlusion"]
 default = [
     "winit",
     "tokio",

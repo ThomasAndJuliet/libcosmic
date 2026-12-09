@@ -464,6 +464,7 @@ pub fn window_event(
         } else {
             window::Event::Unfocused
         })),
+        #[cfg(feature = "window-occlusion")]
         WindowEvent::Occluded(occluded) => {
             Some(Event::Window(window::Event::Occluded(occluded)))
         }

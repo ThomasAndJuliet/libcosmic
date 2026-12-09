@@ -22,6 +22,7 @@ all-features = true
 maintenance = { status = "actively-developed" }
 
 [features]
+window-occlusion = ["iced_core/window-occlusion", "iced_winit?/window-occlusion"]
 wgpu = ["wgpu-bare", "iced_renderer/wgpu"]
 # Enables the `wgpu` GPU-accelerated renderer with the minimum required features (no backends!)
 wgpu-bare = ["iced_renderer/wgpu-bare", "iced_widget/wgpu"]
