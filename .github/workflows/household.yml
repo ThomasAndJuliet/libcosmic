@@ -103,4 +103,6 @@ jobs:
 
       - name: winit's Wayland backend
         working-directory: winit
-        run: cargo check -p winit-wayland
+        run: |
+          cargo check -p winit-wayland
+          WINIT_REQUIRE_WESTON_TESTS=1 cargo test -p winit-wayland --test retained_connection_shutdown

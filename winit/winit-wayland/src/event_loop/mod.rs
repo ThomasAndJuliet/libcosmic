@@ -192,6 +192,7 @@ impl EventLoop {
         // `run_on_demand` calls but if they have only just dropped their
         // windows we need to make sure those last requests are sent to the
         // compositor.
+        self.destroy_closed_windows();
         let _ = self.roundtrip().map_err(EventLoopError::Os);
 
         exit
@@ -560,6 +561,21 @@ impl EventLoop {
         })
     }
 
+    /// Destroys the windows whose `Window` the application has dropped.
+    /// The event loop otherwise does so in its next iteration.
+    fn destroy_closed_windows(&mut self) {
+        self.with_state(|state| {
+            let windows = state.windows.get_mut();
+            state.window_requests.get_mut().retain(|window_id, requests| {
+                let closed = requests.take_closed();
+                if closed {
+                    mem::drop(windows.remove(window_id));
+                }
+                !closed
+            });
+        });
+    }
+
     fn roundtrip(&mut self) -> Result<usize, OsError> {
         let state = &mut self.active_event_loop.state.get_mut();
 
@@ -753,6 +769,18 @@ struct PumpEventNotifier {
     worker_waker: Option<OwnedFd>,
     /// Thread handle.
     handle: Option<JoinHandle<()>>,
+}
+
+impl Drop for EventLoop {
+    fn drop(&mut self) {
+        // The application may keep the connection, for example through a
+        // window surface's backend, so the socket can stay open after the
+        // event loop is gone. The windows it dropped after the loop
+        // returned must then be destroyed and their requests flushed
+        // here, or they stay mapped.
+        self.destroy_closed_windows();
+        let _ = self.handle.connection.flush();
+    }
 }
 
 impl Drop for PumpEventNotifier {
