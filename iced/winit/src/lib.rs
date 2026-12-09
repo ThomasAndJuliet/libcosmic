@@ -453,11 +453,18 @@ where
                                     }
                                 };
 
-                                if let Some(setup) = native_setup
-                                    && let (Ok(display), Ok(handle)) =
+                                if let Some(setup) = native_setup {
+                                    #[cfg(wayland_platform)]
+                                    if let Some(native) =
+                                        window.cast_ref::<winit::platform::wayland::Window>()
+                                    {
+                                        setup.run_wayland(native.surface());
+                                    }
+                                    if let (Ok(display), Ok(handle)) =
                                         (window.display_handle(), window.window_handle())
-                                {
-                                    setup.run(display, handle);
+                                    {
+                                        setup.run(display, handle);
+                                    }
                                 }
 
                                 #[cfg(target_os = "macos")]
