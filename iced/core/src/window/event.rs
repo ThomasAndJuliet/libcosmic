@@ -51,6 +51,7 @@ pub enum Event {
 
     /// The backend reports that the window became fully obscured
     /// or at least partially visible again.
+    #[cfg(feature = "window-occlusion")]
     Occluded(bool),
 
     /// A file is being hovered over the window.
