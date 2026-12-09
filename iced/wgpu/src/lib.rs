@@ -136,8 +136,11 @@ impl Renderer {
         }
     }
 
-    /// The alpha mode used to configure this renderer's window surface.
-    /// A renderer created without a window compositor has no surface mode.
+    /// The compositor's configured alpha mode for window surfaces drawn by this renderer.
+    ///
+    /// `Auto` is the configured value, not the mode resolved by the backend;
+    /// only `PreMultiplied` and `PostMultiplied` positively indicate a
+    /// transparent surface. Offscreen renderers have no window surface mode.
     pub fn surface_alpha_mode(&self) -> Option<wgpu::CompositeAlphaMode> {
         self.surface_alpha_mode
     }

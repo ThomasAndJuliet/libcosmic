@@ -346,6 +346,17 @@ where
         }
     }
 
+    fn create_offscreen_renderer(&self) -> Result<Self::Renderer, compositor::SurfaceError> {
+        match self {
+            Self::Primary(compositor) => {
+                compositor.create_offscreen_renderer().map(Renderer::Primary)
+            }
+            Self::Secondary(compositor) => {
+                compositor.create_offscreen_renderer().map(Renderer::Secondary)
+            }
+        }
+    }
+
     fn create_surface<W: compositor::Window + Clone>(
         &mut self,
         window: W,
@@ -727,4 +738,93 @@ where
     B: compositor::Default,
 {
     type Compositor = Compositor<A::Compositor, B::Compositor>;
+}
+
+#[cfg(test)]
+mod offscreen_tests {
+    use super::*;
+    use graphics::Compositor as _;
+
+    struct Probe;
+
+    impl graphics::Compositor for Probe {
+        type Renderer = bool;
+        type Surface = ();
+
+        async fn with_backend(
+            _: graphics::Settings,
+            _: impl compositor::Display + Clone,
+            _: impl compositor::Window + Clone,
+            _: Shell,
+            _: Option<&str>,
+        ) -> Result<Self, graphics::Error> {
+            unreachable!()
+        }
+
+        fn create_renderer(&self) -> Result<bool, compositor::SurfaceError> {
+            Ok(false)
+        }
+        fn create_offscreen_renderer(&self) -> Result<bool, compositor::SurfaceError> {
+            Ok(true)
+        }
+        fn create_surface<W: compositor::Window + Clone>(
+            &mut self,
+            _: W,
+            _: u32,
+            _: u32,
+        ) -> Result<(), compositor::SurfaceError> {
+            unreachable!()
+        }
+        fn configure_surface(
+            &mut self,
+            _: &mut (),
+            _: u32,
+            _: u32,
+        ) -> Result<(), compositor::SurfaceError> {
+            unreachable!()
+        }
+        fn information(&self) -> compositor::Information {
+            unreachable!()
+        }
+        fn present(
+            &mut self,
+            _: &mut bool,
+            _: &mut (),
+            _: &graphics::Viewport,
+            _: Color,
+            _: impl FnOnce(),
+        ) -> Result<(), compositor::SurfaceError> {
+            unreachable!()
+        }
+        fn screenshot(
+            &mut self,
+            _: &mut bool,
+            _: &graphics::Viewport,
+            _: Color,
+        ) -> Result<Vec<u8>, compositor::SurfaceError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn offscreen_creation_reaches_either_backend() {
+        let primary: Compositor<Probe, Probe> = Compositor::Primary(Probe);
+        let secondary: Compositor<Probe, Probe> = Compositor::Secondary(Probe);
+        assert!(matches!(
+            primary.create_offscreen_renderer(),
+            Ok(Renderer::Primary(true))
+        ));
+        assert!(matches!(
+            secondary.create_offscreen_renderer(),
+            Ok(Renderer::Secondary(true))
+        ));
+        assert!(matches!(
+            primary.create_renderer(),
+            Ok(Renderer::Primary(false))
+        ));
+        assert!(matches!(
+            secondary.create_renderer(),
+            Ok(Renderer::Secondary(false))
+        ));
+    }
 }
