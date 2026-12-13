@@ -69,6 +69,10 @@ impl BlurExclusion {
     /// that frame, the commit that cuts or fills the matching holes. Size and
     /// blur changes keep the rectangles.
     ///
+    /// Call it on the event loop's thread, normally while drawing; elsewhere
+    /// it could race the renderer's commit. Debug builds of winit's Wayland
+    /// backend assert this.
+    ///
     /// Returns `false` once the window is gone.
     pub fn set(&self, rectangles: &[Rectangle<i32>]) -> bool {
         (self.0)(rectangles)

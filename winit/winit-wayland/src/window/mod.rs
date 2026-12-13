@@ -41,7 +41,11 @@ pub use state::WindowState;
 /// the window shows a sub-surface placed below it through a hole in its
 /// buffer. A compositor may draw the blur over such a sub-surface.
 #[derive(Clone, Debug)]
-pub struct BlurExclusions(Weak<Mutex<WindowState>>);
+pub struct BlurExclusions {
+    state: Weak<Mutex<WindowState>>,
+    #[cfg(debug_assertions)]
+    event_loop: std::thread::ThreadId,
+}
 
 impl BlurExclusions {
     /// Leave `rectangles`, `(x, y, width, height)` in surface-local logical
@@ -50,9 +54,20 @@ impl BlurExclusions {
     /// cuts or fills the matching holes, such as while drawing the frame.
     /// Size and blur changes keep the rectangles.
     ///
+    /// Call it on the event loop's thread, normally while drawing. Elsewhere
+    /// it could race the renderer's commit of the frame, and its temporary
+    /// reference could be the window's last, dropped after the event loop
+    /// flushed the destruction of closed windows. Debug builds assert this.
+    ///
     /// Returns `false` once the window is gone.
     pub fn set(&self, rectangles: &[(i32, i32, i32, i32)]) -> bool {
-        let Some(state) = self.0.upgrade() else { return false };
+        #[cfg(debug_assertions)]
+        assert_eq!(
+            std::thread::current().id(),
+            self.event_loop,
+            "blur exclusions are set on the event loop's thread"
+        );
+        let Some(state) = self.state.upgrade() else { return false };
         let _ = state.lock().unwrap().set_blur_exclusions(rectangles);
         true
     }
@@ -88,6 +103,10 @@ pub struct Window {
 
     /// Window requests to the event loop.
     window_requests: Arc<WindowRequests>,
+
+    /// The event loop's thread, which created the window.
+    #[cfg(debug_assertions)]
+    event_loop: std::thread::ThreadId,
 
     /// Observed monitors.
     monitors: Arc<Mutex<Vec<MonitorHandle>>>,
@@ -244,6 +263,8 @@ impl Window {
             attention_requested: Arc::new(AtomicBool::new(false)),
             event_loop_awakener,
             window_requests,
+            #[cfg(debug_assertions)]
+            event_loop: std::thread::current().id(),
             window_events_sink,
         })
     }
@@ -278,7 +299,11 @@ impl Window {
     /// A handle that leaves rectangles out of this window's background blur.
     /// It does not keep the window alive.
     pub fn blur_exclusions(&self) -> BlurExclusions {
-        BlurExclusions(Arc::downgrade(&self.window_state))
+        BlurExclusions {
+            state: Arc::downgrade(&self.window_state),
+            #[cfg(debug_assertions)]
+            event_loop: self.event_loop,
+        }
     }
 
     #[inline]

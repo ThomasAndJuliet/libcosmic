@@ -1107,12 +1107,11 @@ impl WindowState {
             },
         };
 
-        let blur = match self.blur.as_ref() {
+        let blur = match self.blur.as_mut() {
             Some(blur) => blur,
-            None => {
-                self.blur = Some(mgr.new_blur_effect(self.window.wl_surface(), &self.queue_handle));
-                self.blur.as_ref().unwrap()
-            },
+            None => self
+                .blur
+                .insert(mgr.new_blur_effect(self.window.wl_surface(), &self.queue_handle)),
         };
 
         if let Ok(region) = Region::new(&*self.compositor) {
@@ -1129,11 +1128,12 @@ impl WindowState {
     /// Leave `rectangles`, `(x, y, width, height)` in surface-local logical
     /// coordinates, out of the blur region until they are replaced.
     ///
-    /// Blur regions are double-buffered surface state: a blurred window sends
-    /// its new region at once, and the surface's next commit applies it. A
-    /// caller that sets the rectangles before the commit that cuts or fills
-    /// the matching holes in its buffer changes both together. An unblurred
-    /// window keeps them for when blur is enabled.
+    /// A blurred window sends its new region at once, and the surface's next
+    /// commit applies it: ext_background_effect_v1 regions are double-buffered
+    /// surface state, and a KWin blur region is sent on a new blur object,
+    /// which that commit applies. A caller that sets the rectangles before the
+    /// commit that cuts or fills the matching holes in its buffer changes both
+    /// together. An unblurred window keeps them for when blur is enabled.
     ///
     /// Returns `true` if the blur region changed, so the next commit applies it.
     pub fn set_blur_exclusions(&mut self, rectangles: &[(i32, i32, i32, i32)]) -> bool {

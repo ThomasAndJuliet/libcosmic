@@ -42,6 +42,8 @@ winit-x11 = { git = "FORK-URL", rev = "COMMIT" }
 
 Redirect the whole winit family, not only `winit-wayland`. The fork's winit crates refer to each other by path. So a lone `winit-wayland` from the fork would bring its own `winit-core`, which doesn't match the `winit-core` the rest of winit uses from pop-os, and winit fails to compile.
 
+This patch is required for apps that enable both the `winit` and `wayland` features, at the same revision as libcosmic: `iced_winit` calls `blur_exclusions()`, which exists only in the fork's `winit-wayland`, so it does not compile against pop-os/winit.
+
 This replaces a vendored `libcosmic/` subtree and a vendored `patches/winit-wayland/`. A Flatpak build then needs its cargo sources regenerated.
 
 ## Changes

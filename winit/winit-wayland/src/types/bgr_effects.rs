@@ -35,9 +35,10 @@ impl BgrEffectManager {
         match self {
             BgrEffectManager::Ext(mgr) => SurfaceBlurEffect::Ext(mgr.blur(surface, queue_handle)),
             BgrEffectManager::KWin(mgr) => SurfaceBlurEffect::Kwin(
-                mgr.blur(surface, queue_handle),
+                None,
                 mgr.clone(),
                 surface.clone(),
+                queue_handle.clone(),
             ),
         }
     }
@@ -46,24 +47,37 @@ impl BgrEffectManager {
 #[derive(Debug)]
 pub enum SurfaceBlurEffect {
     Ext(ExtBackgroundEffectSurfaceV1),
-    Kwin(OrgKdeKwinBlur, KWinBlurManager, WlSurface),
+    /// The surface's current KWin blur object, created by the first region.
+    Kwin(Option<OrgKdeKwinBlur>, KWinBlurManager, WlSurface, QueueHandle<WinitState>),
 }
 
 impl SurfaceBlurEffect {
     /// Returns `true` if the main surface commit is required.
     ///
+    /// Either way the region takes effect with the surface's next commit.
     /// `None` clears the blur.
     #[must_use]
-    pub fn set_blur(&self, region: Option<&Region>) -> bool {
+    pub fn set_blur(&mut self, region: Option<&Region>) -> bool {
         let region = region.map(|region| region.wl_region());
         match self {
+            // The region is double-buffered surface state.
             SurfaceBlurEffect::Ext(surface) => {
                 surface.set_blur_region(region);
                 true
             },
-            SurfaceBlurEffect::Kwin(blur, ..) => {
-                blur.set_region(region);
-                blur.commit();
+            // A KWin blur object's commit only updates its own region, at
+            // once and without telling the surface. KWin reads the region
+            // again when the surface's next commit applies a newly created
+            // object, so each region gets an object of its own, as
+            // KWindowSystem does. Releasing the old object changes no
+            // surface state.
+            SurfaceBlurEffect::Kwin(blur, mgr, surface, queue_handle) => {
+                let replacement = mgr.blur(surface, queue_handle);
+                replacement.set_region(region);
+                replacement.commit();
+                if let Some(previous) = blur.replace(replacement) {
+                    previous.release();
+                }
                 true
             },
         }
@@ -74,10 +88,12 @@ impl Drop for SurfaceBlurEffect {
     fn drop(&mut self) {
         match self {
             SurfaceBlurEffect::Ext(surface) => surface.destroy(),
-            SurfaceBlurEffect::Kwin(blur, mgr, wl_surface) => {
-                blur.set_region(None);
-                blur.commit();
-                blur.release();
+            SurfaceBlurEffect::Kwin(blur, mgr, wl_surface, _) => {
+                if let Some(blur) = blur.take() {
+                    blur.set_region(None);
+                    blur.commit();
+                    blur.release();
+                }
                 mgr.unset(wl_surface);
             },
         }
