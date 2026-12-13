@@ -458,7 +458,19 @@ where
                                     if let Some(native) =
                                         window.cast_ref::<winit::platform::wayland::Window>()
                                     {
-                                        setup.run_wayland(native.surface());
+                                        let exclusions = native.blur_exclusions();
+                                        setup.run_wayland(
+                                            native.surface(),
+                                            crate::core::window::settings::BlurExclusion::new(
+                                                move |rectangles| {
+                                                    let rectangles: Vec<_> = rectangles
+                                                        .iter()
+                                                        .map(|r| (r.x, r.y, r.width, r.height))
+                                                        .collect();
+                                                    exclusions.set(&rectangles)
+                                                },
+                                            ),
+                                        );
                                     }
                                     if let (Ok(display), Ok(handle)) =
                                         (window.display_handle(), window.window_handle())

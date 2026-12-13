@@ -272,3 +272,21 @@ edition = "2024"
 
 [build-dependencies]
 build_helpers = { path = "./iced/build_helpers" }
+
+# libcosmic's own builds use the fork's winit subtree, as the apps do through
+# their own patch of the winit family (see HOUSEHOLD.md). iced still names
+# pop-os/winit, and accesskit_winit does too, so the whole family is
+# redirected here rather than made a path dependency of iced.
+[patch."https://github.com/pop-os/winit.git"]
+dpi = { path = "winit/dpi" }
+winit = { path = "winit/winit" }
+winit-android = { path = "winit/winit-android" }
+winit-appkit = { path = "winit/winit-appkit" }
+winit-common = { path = "winit/winit-common" }
+winit-core = { path = "winit/winit-core" }
+winit-orbital = { path = "winit/winit-orbital" }
+winit-uikit = { path = "winit/winit-uikit" }
+winit-wayland = { path = "winit/winit-wayland" }
+winit-web = { path = "winit/winit-web" }
+winit-win32 = { path = "winit/winit-win32" }
+winit-x11 = { path = "winit/winit-x11" }

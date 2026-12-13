@@ -159,6 +159,9 @@ pub struct WindowState {
     fractional_scale: Option<WpFractionalScaleV1>,
     blur: Option<SurfaceBlurEffect>,
     blur_manager: Option<BgrEffectManager>,
+    /// Surface-local rectangles `(x, y, width, height)` left out of the blur
+    /// region, kept across blur and size changes.
+    blur_exclusions: Vec<(i32, i32, i32, i32)>,
 
     /// Whether the client side decorations have pending move operations.
     ///
@@ -208,6 +211,7 @@ impl WindowState {
             xdg_toplevel_icon_manager,
             blur: None,
             blur_manager: winit_state.blur_manager.clone(),
+            blur_exclusions: Vec::new(),
             compositor,
             handle,
             csd_fails: false,
@@ -1113,10 +1117,31 @@ impl WindowState {
 
         if let Ok(region) = Region::new(&*self.compositor) {
             region.add(0, 0, i32::MAX, i32::MAX);
+            for &(x, y, width, height) in &self.blur_exclusions {
+                region.subtract(x, y, width, height);
+            }
             blur.set_blur(Some(&region))
         } else {
             false
         }
+    }
+
+    /// Leave `rectangles`, `(x, y, width, height)` in surface-local logical
+    /// coordinates, out of the blur region until they are replaced.
+    ///
+    /// Blur regions are double-buffered surface state: a blurred window sends
+    /// its new region at once, and the surface's next commit applies it. A
+    /// caller that sets the rectangles before the commit that cuts or fills
+    /// the matching holes in its buffer changes both together. An unblurred
+    /// window keeps them for when blur is enabled.
+    ///
+    /// Returns `true` if the blur region changed, so the next commit applies it.
+    pub fn set_blur_exclusions(&mut self, rectangles: &[(i32, i32, i32, i32)]) -> bool {
+        if self.blur_exclusions == rectangles {
+            return false;
+        }
+        self.blur_exclusions = rectangles.to_vec();
+        self.blur.is_some() && self.set_blur(true)
     }
 
     /// Set the window title to a new value.

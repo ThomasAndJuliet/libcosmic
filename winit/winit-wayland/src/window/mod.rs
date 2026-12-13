@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use dpi::{LogicalSize, PhysicalInsets, PhysicalPosition, PhysicalSize, Position, Size};
 use sctk::compositor::{CompositorState, Region, SurfaceData};
@@ -36,6 +36,27 @@ use crate::{HasXdgSurfaceHandle, WindowAttributesWayland, XdgSurfaceHandle, outp
 pub(crate) mod state;
 
 pub use state::WindowState;
+
+/// Leaves rectangles out of a [`Window`]'s background blur, for example where
+/// the window shows a sub-surface placed below it through a hole in its
+/// buffer. A compositor may draw the blur over such a sub-surface.
+#[derive(Clone, Debug)]
+pub struct BlurExclusions(Weak<Mutex<WindowState>>);
+
+impl BlurExclusions {
+    /// Leave `rectangles`, `(x, y, width, height)` in surface-local logical
+    /// coordinates, out of the blur region from the surface's next commit
+    /// on, replacing the previous rectangles. Call it before the commit that
+    /// cuts or fills the matching holes, such as while drawing the frame.
+    /// Size and blur changes keep the rectangles.
+    ///
+    /// Returns `false` once the window is gone.
+    pub fn set(&self, rectangles: &[(i32, i32, i32, i32)]) -> bool {
+        let Some(state) = self.0.upgrade() else { return false };
+        let _ = state.lock().unwrap().set_blur_exclusions(rectangles);
+        true
+    }
+}
 
 /// The Wayland window.
 #[derive(Debug)]
@@ -252,6 +273,12 @@ impl Window {
     #[inline]
     pub fn surface(&self) -> &WlSurface {
         self.window.wl_surface()
+    }
+
+    /// A handle that leaves rectangles out of this window's background blur.
+    /// It does not keep the window alive.
+    pub fn blur_exclusions(&self) -> BlurExclusions {
+        BlurExclusions(Arc::downgrade(&self.window_state))
     }
 
     #[inline]

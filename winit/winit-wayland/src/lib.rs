@@ -43,7 +43,7 @@ mod types;
 mod window;
 
 pub use self::event_loop::{ActiveEventLoop, EventLoop};
-pub use self::window::Window;
+pub use self::window::{BlurExclusions, Window};
 
 /// Additional methods on [`ActiveEventLoop`] that are specific to Wayland.
 pub trait ActiveEventLoopExtWayland {

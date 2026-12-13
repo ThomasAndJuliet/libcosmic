@@ -46,3 +46,8 @@ winit-common = { workspace = true, features = ["xkb", "wayland"] }
 
 [package.metadata.docs.rs]
 features = ["dlopen", "serde", "csd-adwaita"]
+
+# For the fake compositor in `tests/blur_exclusions.rs`.
+[dev-dependencies]
+wayland-protocols = { version = "0.32.8", features = ["server", "staging"] }
+wayland-server = "0.31"

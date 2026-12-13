@@ -340,3 +340,19 @@ broken_intra_doc_links = "forbid"
 
 [build-dependencies]
 build_helpers = { path = "./build_helpers" }
+
+# The fork's winit subtree, as in the root workspace and the apps (see
+# HOUSEHOLD.md): iced_winit uses its additions.
+[patch."https://github.com/pop-os/winit.git"]
+dpi = { path = "../winit/dpi" }
+winit = { path = "../winit/winit" }
+winit-android = { path = "../winit/winit-android" }
+winit-appkit = { path = "../winit/winit-appkit" }
+winit-common = { path = "../winit/winit-common" }
+winit-core = { path = "../winit/winit-core" }
+winit-orbital = { path = "../winit/winit-orbital" }
+winit-uikit = { path = "../winit/winit-uikit" }
+winit-wayland = { path = "../winit/winit-wayland" }
+winit-web = { path = "../winit/winit-web" }
+winit-win32 = { path = "../winit/winit-win32" }
+winit-x11 = { path = "../winit/winit-x11" }
