@@ -37,7 +37,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libglvnd-dev libinput-dev libvulkan-dev libwayland-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev libasound2-dev libdbus-1-dev weston xvfb xauth
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev libfreetype6-dev libglvnd-dev libinput-dev libvulkan-dev libwayland-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev libasound2-dev libdbus-1-dev weston xvfb xauth
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -106,7 +106,10 @@ jobs:
         run: |
           cargo check -p winit-wayland
           WINIT_REQUIRE_WESTON_TESTS=1 cargo test -p winit-wayland --test retained_connection_shutdown
+          cargo test -p winit-wayland --test blur_exclusions
 
+      # winit loads libxkbcommon-x11.so.0 at run time (libxkbcommon-x11-0
+      # above); the window-manager test runs on its own Xvfb server.
       - name: X11 window visibility
         working-directory: winit
         run: |
