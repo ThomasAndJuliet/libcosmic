@@ -18,7 +18,7 @@ cargo test --locked -p cosmic-theme
 (cd iced && cargo test --locked -p iced_widget --lib)
 (cd iced && cargo test --locked -p iced_wgpu --lib failure_tests)
 (cd iced && cargo test --locked -p iced_tiny_skia --lib failure_tests)
-(cd iced && cargo test --locked -p iced_tiny_skia --features svg --lib)
+(cd iced && cargo test --locked -p iced_tiny_skia --features svg,image --lib)
 (cd winit && cargo check -p winit-wayland)
 ```
 

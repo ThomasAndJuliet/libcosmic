@@ -94,7 +94,11 @@ impl Pipeline {
             image = scratch.as_ref();
         }
 
-        let transform = transform.pre_scale(width_scale, height_scale);
+        // The origin goes through the transform: `draw_pixmap` only takes whole
+        // source pixels, which would move a fractionally placed image.
+        let transform = transform
+            .pre_translate(bounds.x, bounds.y)
+            .pre_scale(width_scale, height_scale);
 
         let quality = match filter_method {
             raster::FilterMethod::Linear => tiny_skia::FilterQuality::Bilinear,
@@ -102,8 +106,8 @@ impl Pipeline {
         };
 
         pixels.draw_pixmap(
-            (bounds.x / width_scale) as i32,
-            (bounds.y / height_scale) as i32,
+            0,
+            0,
             image,
             &tiny_skia::PixmapPaint {
                 quality,
@@ -370,5 +374,166 @@ fn border_radius(
         for j in range.clone() {
             clear_pixel(img, coordinates(r0 - i, r0 - j));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Renderer;
+    use crate::core::image::{self, FilterMethod, Handle, Renderer as _};
+    use crate::core::renderer::Renderer as _;
+    use crate::core::{Color, Font, Pixels, Point, Rectangle, Size, Vector};
+    use crate::graphics::Viewport;
+
+    const SURFACE: u32 = 64;
+    const OPACITY: f32 = 0.75;
+    const SOURCE: Size<u32> = Size::new(4, 3);
+    const LOGICAL: Size = Size::new(10.0, 7.5);
+
+    fn rgba() -> Vec<u8> {
+        (0..SOURCE.width * SOURCE.height)
+            .flat_map(|i| {
+                let i = i as u8;
+
+                [i * 21, 255 - i * 19, i.wrapping_mul(67), 255 - i * 17]
+            })
+            .collect()
+    }
+
+    fn render(
+        scale: f32,
+        origin: Point,
+        translation: Vector,
+        filter_method: FilterMethod,
+    ) -> tiny_skia::Pixmap {
+        let mut renderer = Renderer::new(Font::DEFAULT, Pixels(16.0));
+        let handle = Handle::from_rgba(SOURCE.width, SOURCE.height, rgba());
+        let image = image::Image::new(handle)
+            .filter_method(filter_method)
+            .opacity(OPACITY);
+        let bounds = Rectangle::new(origin - translation, LOGICAL);
+        let surface = Rectangle::with_size(Size::new(1000.0, 1000.0));
+
+        renderer.with_translation(translation, |renderer| {
+            renderer.draw_image(image, bounds, surface - translation);
+        });
+
+        let mut pixels = tiny_skia::Pixmap::new(SURFACE, SURFACE).unwrap();
+        let mut clip_mask = tiny_skia::Mask::new(SURFACE, SURFACE).unwrap();
+        let viewport = Viewport::with_physical_size(
+            Size::new(SURFACE, SURFACE),
+            f64::from(scale),
+        );
+
+        renderer.draw(
+            &mut pixels.as_mut(),
+            &mut clip_mask,
+            &viewport,
+            &[Rectangle::with_size(viewport.logical_size())],
+            Color::WHITE,
+        );
+
+        pixels
+    }
+
+    /// Draws the same image with TinySkia alone, placing it with nothing but
+    /// an affine transform.
+    fn reference(
+        scale: f32,
+        origin: Point,
+        filter_method: FilterMethod,
+    ) -> tiny_skia::Pixmap {
+        // The renderer's surfaces are BGRA.
+        let bgra: Vec<u8> = rgba()
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let color =
+                    tiny_skia::ColorU8::from_rgba(p[2], p[1], p[0], p[3])
+                        .premultiply();
+
+                [color.red(), color.green(), color.blue(), color.alpha()]
+            })
+            .collect();
+        let source = tiny_skia::PixmapRef::from_bytes(
+            &bgra,
+            SOURCE.width,
+            SOURCE.height,
+        )
+        .unwrap();
+
+        let mut pixels = tiny_skia::Pixmap::new(SURFACE, SURFACE).unwrap();
+        pixels.fill(tiny_skia::Color::WHITE);
+        pixels.draw_pixmap(
+            0,
+            0,
+            source,
+            &tiny_skia::PixmapPaint {
+                opacity: OPACITY,
+                quality: match filter_method {
+                    FilterMethod::Linear => tiny_skia::FilterQuality::Bilinear,
+                    FilterMethod::Nearest => tiny_skia::FilterQuality::Nearest,
+                },
+                ..Default::default()
+            },
+            tiny_skia::Transform::from_row(
+                LOGICAL.width * scale / SOURCE.width as f32,
+                0.0,
+                0.0,
+                LOGICAL.height * scale / SOURCE.height as f32,
+                origin.x * scale,
+                origin.y * scale,
+            ),
+            None,
+        );
+
+        pixels
+    }
+
+    #[test]
+    fn fractional_origin_survives_scale_and_layer_translation() {
+        let mut misplaced = Vec::new();
+
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            // Sixteenths, so that splitting an origin between the bounds and
+            // a translation is exact.
+            for origin in
+                [Point::new(9.3125, 6.6875), Point::new(-2.6875, -1.3125)]
+            {
+                for filter_method in
+                    [FilterMethod::Nearest, FilterMethod::Linear]
+                {
+                    let expected = reference(scale, origin, filter_method);
+
+                    for translation in
+                        [Vector::ZERO, Vector::new(7.0625, 4.4375)]
+                    {
+                        let actual =
+                            render(scale, origin, translation, filter_method);
+
+                        let differing = actual
+                            .pixels()
+                            .iter()
+                            .zip(expected.pixels())
+                            .filter(|(a, b)| a != b)
+                            .count();
+
+                        if differing > 0 {
+                            misplaced.push(format!(
+                                "scale {scale}, origin {origin:?}, \
+                                 {filter_method:?}, translation \
+                                 {translation:?}: {differing} pixels differ"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(
+            misplaced.is_empty(),
+            "{} of 32 cases misplaced:\n{}",
+            misplaced.len(),
+            misplaced.join("\n")
+        );
     }
 }

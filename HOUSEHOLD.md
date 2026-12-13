@@ -111,6 +111,7 @@ Each commit says where it came from, using an `Origin:` line or a household-ui p
   - `Viewport::is_user_scroll` and `is_pinned_to_end`;
   - `initial_position` and `Viewport::position`. **Note:** an id set with `.id()` is no longer replaced by `set_id`, for every scrollable.
 - **iced tiny_skia:** the clip mask is set for each raw text run, fill and stroke, and is only refilled when its bounds change.
+- **iced tiny_skia:** a raster image keeps its fractional origin: the origin goes into the image's transform instead of being truncated to whole pixels, so images drawn at fractional positions and device scales (1.25, 1.5, 2) land where input maps them.
 
 ### Round 1 (16 October 2026)
 
